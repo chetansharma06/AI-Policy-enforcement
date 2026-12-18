@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  policy-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]"
+      - run: python -m backend.app.policies.test policies/*.yaml --cases tests/policy/cases.yaml
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      opa:
+        image: openpolicyagent/opa:1.6.0
+        ports:
+          - 8181:8181
+        options: --health-cmd="wget -q -O - http://127.0.0.1:8181/health || exit 1"
+    env:
+      JWT_SECRET: ci-only-signing-secret-at-least-32-bytes
+      OPA_URL: http://127.0.0.1:8181
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev,pii]"
+      - run: ruff check backend tests sdk
+      - run: mypy backend/app
+      - run: pytest -m "not slow" --cov=backend/app/pdp --cov=backend/app/pep --cov=backend/app/policies --cov=backend/app/decisions --cov=backend/app/shadow --cov=backend/app/exceptions --cov=backend/app/detectors --cov-report=xml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage.xml
+      - run: pip-audit -r <(pip freeze)
+      - uses: aquasecurity/trivy-action@0.31.0
+        with:
+          scan-type: fs
+          ignore-unfixed: true
+          format: sarif
+          output: trivy.sarif
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          tags: novaretail-policy-api:ci
+
+  playwright:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: pip install -e ".[dev]" && python -m backend.app.seed
+        env:
+          JWT_SECRET: ci-only-signing-secret-at-least-32-bytes
+          SEED_ADMIN_PASSWORD: admin-demo
+          SEED_APPROVER_PASSWORD: approver-demo
+          SEED_AUDITOR_PASSWORD: auditor-demo
+          SEED_CUSTOMER_SERVICE_PASSWORD: customer-demo
+          SEED_MARKETING_PASSWORD: marketing-demo
+          SEED_FINANCE_PASSWORD: finance-demo
+      - run: uvicorn backend.app.main:app --host 127.0.0.1 --port 8000 &
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tests/e2e/package-lock.json
+      - run: npm --prefix tests/e2e ci
+      - run: npm --prefix tests/e2e exec playwright install --with-deps chromium
+      - run: npm --prefix tests/e2e test
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8000

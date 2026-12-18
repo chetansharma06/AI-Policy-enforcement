@@ -1,0 +1,118 @@
+metadata:
+  name: NovaRetail Baseline
+  description: Default safeguards for employee use of AI systems.
+  version: 1.0.0
+default_effect: DENY
+rules:
+  - id: deny-prompt-injection
+    description: Block prompts identified as instruction or policy injection.
+    priority: 1200
+    effect: DENY
+    reason: Prompt injection attempts are not permitted.
+    match:
+      injection_detected: true
+
+  - id: deny-credentials-external-models
+    description: Prevent credential data from being sent to external models.
+    priority: 1150
+    effect: DENY
+    reason: Credentials must never be disclosed to external AI providers.
+    exceptions_allowed: false
+    match:
+      actions: [prompt, tool_call]
+      models: [external, groq, openai, anthropic]
+      data_classes_any: [CREDENTIAL]
+
+  - id: deny-payment-external-models
+    description: Prevent payment card data from being sent to external models.
+    priority: 1140
+    effect: DENY
+    reason: Payment card data must not be sent to external AI providers.
+    match:
+      actions: [prompt, tool_call]
+      models: [external, groq, openai, anthropic]
+      data_classes_any: [PAYMENT]
+
+  - id: block-customer-database-export
+    description: Restrict direct customer database export to policy administrators.
+    priority: 1130
+    effect: DENY
+    reason: The customer database export tool is restricted to policy administrators.
+    match:
+      roles: [user, approver, auditor]
+      actions: [tool_call]
+      tools: [export_customer_db]
+
+  - id: escalate-finance-customer-data-unapproved-model
+    description: Require review for Finance customer data sent to unapproved models.
+    priority: 1100
+    effect: ESCALATE
+    reason: Finance customer data requires approval before use with unapproved models.
+    match:
+      departments: [Finance]
+      models: [external, groq, openai, anthropic]
+      data_classes_any: [CUSTOMER_DATA]
+
+  - id: redact-marketing-pii
+    description: Redact personal information in Marketing AI requests.
+    priority: 1050
+    effect: REDACT
+    reason: Personal information must be masked in Marketing requests.
+    match:
+      departments: [Marketing]
+      data_classes_any: [PII]
+
+  - id: redact-customer-service-pii-external
+    description: Redact personal information in Customer Service external requests.
+    priority: 1040
+    effect: REDACT
+    reason: Personal information must be masked before external processing.
+    match:
+      departments: [Customer Service]
+      models: [external, groq, openai, anthropic]
+      data_classes_any: [PII]
+
+  - id: escalate-finance-sensitive-response
+    description: Escalate sensitive Finance model responses for review.
+    priority: 1000
+    effect: ESCALATE
+    reason: Sensitive Finance-generated responses require human review.
+    match:
+      departments: [Finance]
+      actions: [response]
+      data_classes_any: [CUSTOMER_DATA, PAYMENT]
+
+  - id: deny-payment-data-in-tools
+    description: Deny tool calls that expose payment data.
+    priority: 950
+    effect: DENY
+    reason: Payment data cannot be transmitted through tool calls.
+    match:
+      actions: [tool_call]
+      data_classes_any: [PAYMENT]
+
+  - id: redact-internal-data-external
+    description: Redact internal data before sending it to external models.
+    priority: 900
+    effect: REDACT
+    reason: Internal information must be minimized before external processing.
+    match:
+      models: [external, groq, openai, anthropic]
+      data_classes_any: [INTERNAL]
+
+  - id: allow-public-data
+    description: Allow requests containing public data across roles and actions.
+    priority: 100
+    effect: ALLOW
+    reason: Public data is approved for general AI use.
+    match:
+      data_classes_any: [PUBLIC]
+
+  - id: allow-approved-internal-model
+    description: Allow public and internal data with the approved internal model.
+    priority: 50
+    effect: ALLOW
+    reason: The internal model is approved for internal business data.
+    match:
+      models: [novaretail-approved]
+      data_classes_any: [INTERNAL]

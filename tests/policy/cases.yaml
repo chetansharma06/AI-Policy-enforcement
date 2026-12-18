@@ -1,0 +1,137 @@
+- name: injection is denied
+  request: {injection_detected: true}
+  expected: {effect: DENY, rule_ids: [deny-prompt-injection]}
+- name: injection is denied for responses too
+  request: {action: response, injection_detected: true}
+  expected: {effect: DENY, rule_ids: [deny-prompt-injection]}
+- name: external prompt with credentials is denied
+  request: {model: external, data_classes: [CREDENTIAL]}
+  expected: {effect: DENY, rule_ids: [deny-credentials-external-models]}
+- name: external tool call with credentials is denied
+  request: {action: tool_call, model: groq, data_classes: [CREDENTIAL]}
+  expected: {effect: DENY, rule_ids: [deny-credentials-external-models]}
+- name: internal model credential has default deny
+  request: {model: novaretail-approved, data_classes: [CREDENTIAL]}
+  expected: {effect: DENY, rule_ids: []}
+- name: external prompt with payment is denied
+  request: {model: openai, data_classes: [PAYMENT]}
+  expected: {effect: DENY, rule_ids: [deny-payment-external-models]}
+- name: external payment tool call matches both deny rules
+  request: {action: tool_call, model: external, data_classes: [PAYMENT]}
+  expected:
+    effect: DENY
+    rule_ids: [deny-payment-data-in-tools, deny-payment-external-models]
+- name: payment tool call is denied for internal model
+  request: {action: tool_call, model: novaretail-approved, data_classes: [PAYMENT]}
+  expected: {effect: DENY, rule_ids: [deny-payment-data-in-tools]}
+- name: user cannot export customer database
+  request: {action: tool_call, tool: export_customer_db}
+  expected: {effect: DENY, rule_ids: [block-customer-database-export]}
+- name: approver cannot export customer database
+  request: {role: approver, action: tool_call, tool: export_customer_db}
+  expected: {effect: DENY, rule_ids: [block-customer-database-export]}
+- name: auditor cannot export customer database
+  request: {role: auditor, action: tool_call, tool: export_customer_db}
+  expected: {effect: DENY, rule_ids: [block-customer-database-export]}
+- name: admin is excluded from customer database tool block
+  request: {role: policy_admin, action: tool_call, tool: export_customer_db}
+  expected: {effect: DENY, rule_ids: []}
+- name: finance customer data to external model escalates
+  request: {department: Finance, model: external, data_classes: [CUSTOMER_DATA]}
+  expected:
+    effect: ESCALATE
+    rule_ids: [escalate-finance-customer-data-unapproved-model]
+- name: finance customer data to Groq escalates
+  request: {department: Finance, model: groq, data_classes: [CUSTOMER_DATA]}
+  expected:
+    effect: ESCALATE
+    rule_ids: [escalate-finance-customer-data-unapproved-model]
+- name: finance customer data on response matches both escalation rules
+  request:
+    department: Finance
+    model: external
+    action: response
+    data_classes: [CUSTOMER_DATA]
+  expected:
+    effect: ESCALATE
+    rule_ids:
+      - escalate-finance-customer-data-unapproved-model
+      - escalate-finance-sensitive-response
+- name: marketing PII is redacted on external model
+  request: {department: Marketing, model: external, data_classes: [PII]}
+  expected: {effect: REDACT, rule_ids: [redact-marketing-pii]}
+- name: marketing PII is redacted on approved model
+  request: {department: Marketing, model: novaretail-approved, data_classes: [PII]}
+  expected: {effect: REDACT, rule_ids: [redact-marketing-pii]}
+- name: customer service PII is redacted externally
+  request: {department: Customer Service, model: anthropic, data_classes: [PII]}
+  expected:
+    effect: REDACT
+    rule_ids: [redact-customer-service-pii-external]
+- name: customer service PII to internal model uses default
+  request: {department: Customer Service, model: novaretail-approved, data_classes: [PII]}
+  expected: {effect: DENY, rule_ids: []}
+- name: finance response with customer data escalates
+  request: {department: Finance, action: response, data_classes: [CUSTOMER_DATA]}
+  expected: {effect: ESCALATE, rule_ids: [escalate-finance-sensitive-response]}
+- name: finance response with payment escalates
+  request: {department: Finance, action: response, data_classes: [PAYMENT]}
+  expected: {effect: ESCALATE, rule_ids: [escalate-finance-sensitive-response]}
+- name: payment data is denied in tool calls
+  request: {action: tool_call, data_classes: [PAYMENT]}
+  expected: {effect: DENY, rule_ids: [deny-payment-data-in-tools]}
+- name: internal data is redacted for external models
+  request: {model: openai, data_classes: [INTERNAL]}
+  expected: {effect: REDACT, rule_ids: [redact-internal-data-external]}
+- name: internal data is allowed on approved model
+  request: {model: novaretail-approved, data_classes: [INTERNAL]}
+  expected: {effect: ALLOW, rule_ids: [allow-approved-internal-model]}
+- name: public data is allowed for external model
+  request: {model: external, data_classes: [PUBLIC]}
+  expected: {effect: ALLOW, rule_ids: [allow-public-data]}
+- name: public data is allowed for tool calls
+  request: {action: tool_call, model: groq, data_classes: [PUBLIC]}
+  expected: {effect: ALLOW, rule_ids: [allow-public-data]}
+- name: public and credentials resolve to deny
+  request: {model: external, data_classes: [PUBLIC, CREDENTIAL]}
+  expected:
+    effect: DENY
+    rule_ids: [allow-public-data, deny-credentials-external-models]
+- name: public and internal data resolve to redact externally
+  request: {model: external, data_classes: [PUBLIC, INTERNAL]}
+  expected:
+    effect: REDACT
+    rule_ids: [allow-public-data, redact-internal-data-external]
+- name: public and marketing PII resolve to redact
+  request: {department: Marketing, data_classes: [PUBLIC, PII]}
+  expected: {effect: REDACT, rule_ids: [allow-public-data, redact-marketing-pii]}
+- name: public data does not bypass restricted tool rule
+  request:
+    action: tool_call
+    tool: export_customer_db
+    data_classes: [PUBLIC]
+  expected:
+    effect: DENY
+    rule_ids: [allow-public-data, block-customer-database-export]
+- name: injection takes precedence over credentials rule
+  request:
+    model: external
+    data_classes: [CREDENTIAL]
+    injection_detected: true
+  expected:
+    effect: DENY
+    rule_ids: [deny-credentials-external-models, deny-prompt-injection]
+- name: injection takes precedence over marketing redaction
+  request:
+    department: Marketing
+    data_classes: [PII]
+    injection_detected: true
+  expected:
+    effect: DENY
+    rule_ids: [deny-prompt-injection, redact-marketing-pii]
+- name: no matching condition uses default deny
+  request: {department: Operations, model: novaretail-approved}
+  expected: {effect: DENY, rule_ids: []}
+- name: response with external credential does not match prompt rule
+  request: {action: response, model: external, data_classes: [CREDENTIAL]}
+  expected: {effect: DENY, rule_ids: []}

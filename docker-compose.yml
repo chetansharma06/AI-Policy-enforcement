@@ -1,0 +1,30 @@
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: sqlite:////data/policy.db
+      OPA_URL: http://opa:8181
+      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-me}
+    volumes:
+      - policy-data:/data
+    depends_on:
+      - opa
+
+  opa:
+    image: openpolicyagent/opa:1.6.0
+    command:
+      - "run"
+      - "--server"
+      - "--log-level=info"
+      - "/bundles"
+    volumes:
+      - ./policies:/bundles:ro
+    ports:
+      - "8181:8181"
+
+volumes:
+  policy-data:
